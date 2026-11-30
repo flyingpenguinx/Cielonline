@@ -151,7 +151,7 @@ Before shipping any page, verify:
 - [ ] **Body line-height ≥ 1.5**, headings 1.1–1.25.
 - [ ] **Paragraphs max-width 60–75ch.** Long lines feel amateur.
 - [ ] **Vertical rhythm**: every section's top/bottom padding comes from the same `clamp()` token.
-- [ ] **Touch targets ≥ 44×44px** (Apple HIG) / 48×48px (Material).
+- [ ] **Touch targets ≥ 44×44px** (Apple HIG, WCAG AAA 2.5.5) / 48×48px (Material). WCAG 2.2 AA (2.5.8) only requires 24×24px, so 44px is the comfortable target, not the legal floor.
 - [ ] **No horizontal scroll at 320px.** Test it.
 - [ ] **No layout shift between 1280px and 1281px.** If there is, your breakpoint is doing the work `clamp()` should do.
 - [ ] **Zoom to 200%** in browser. Nothing should overlap.
