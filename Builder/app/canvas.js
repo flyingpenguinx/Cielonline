@@ -6,7 +6,7 @@
 import { compile } from '../core/compile.js';
 import { resolveAt } from '../core/cascade.js';
 import { sanitizeRichText } from '../core/sanitize.js';
-import { NODE_TYPES, createNode, isContainer, walk } from '../core/schema.js';
+import { NODE_PRESETS, NODE_TYPES, createNode, isContainer, walk } from '../core/schema.js';
 import { buildBlock } from '../core/presets.js';
 import { clamp, frame, h, icon, round, showMenu, toast } from './dom.js';
 
@@ -650,6 +650,7 @@ export function createCanvas({ store, host, shortcuts, onCompiled }) {
 
   function makeNode(add) {
     if (add.kind === 'block') return buildBlock(add.id, add.options);
+    if (add.kind === 'preset') return NODE_PRESETS[add.id] ? createNode(NODE_PRESETS[add.id].type, NODE_PRESETS[add.id].init) : null;
     if (!NODE_TYPES[add.id]) return null;
     const node = createNode(add.id);
     if (add.id === 'image') node.style.base = { ...node.style.base, width: '100%' };

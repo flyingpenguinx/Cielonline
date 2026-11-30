@@ -4,7 +4,7 @@
 // autosave and re-rendering can never miss an edit. Consecutive edits that share a
 // `coalesce` key (a slider drag, typing in a field) collapse into one undo step.
 
-import { BP_IDS, BP_META, NODE_TYPES, cloneNode, createNode, createPage, findNode, genId, isContainer, newProject, normalizeProject, roots, walk } from '../core/schema.js';
+import { BP_IDS, BP_META, NODE_TYPES, baseName, cloneNode, createNode, createPage, findNode, genId, isContainer, newProject, normalizeProject, roots, walk } from '../core/schema.js';
 import { slugify } from '../core/sanitize.js';
 
 const HISTORY_LIMIT = 100;
@@ -13,6 +13,15 @@ export const CLIP_PREFIX = 'cielonline-nodes:';
 
 /** Assets are heavy and rarely change, so snapshots share them by reference. */
 const snapshotOf = (project) => ({ ...structuredClone({ ...project, assets: undefined }), assets: project.assets });
+
+/** "Nav link" -> "Nav link 2" -> "Nav link 3". Names become class names, so copies must not pile up as "copy copy copy". */
+export function copyName(siblings, name) {
+  const base = baseName(name);
+  const taken = new Set(siblings.map((s) => s.name));
+  let n = 2;
+  while (taken.has(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}
 
 export function bpForWidth(width, breakpoints) {
   const em = width / 16;
@@ -336,7 +345,7 @@ export function createStore(initial) {
         const found = findNode(project, id);
         if (!found?.parent) continue;
         const copy = cloneNode(found.node);
-        copy.name = `${found.node.name} copy`;
+        copy.name = copyName(found.parent.children, found.node.name);
         copy.locked = false;
         found.parent.children.splice(found.index + 1, 0, copy);
         created.push(copy.id);

@@ -5,7 +5,7 @@
 // why what you see while editing is what gets exported.
 
 import { escapeHtml, slugify, sanitizeUrl, isExternalUrl, sanitizeRichText, parseDeclarations } from './sanitize.js';
-import { BP_IDS, NODE_TYPES, PROPS, STATES, normalizeProject, roots } from './schema.js';
+import { BP_IDS, NODE_TYPES, PROPS, STATES, baseName, normalizeProject, roots } from './schema.js';
 import { flattenTokens, tokensToCss } from './tokens.js';
 import { parseColor, toCss } from './color.js';
 import { iconSvg } from './icons.js';
@@ -137,6 +137,9 @@ export function compile(input, options = {}) {
   const rich = (html) => sanitizeRichText(html).replace(/href="(page:[^"]*)"/g, (_, u) => `href="${escapeHtml(resolveHref(u) || '#')}"`);
 
   // ---- class names (deterministic, BEM-flavoured)
+  // Elements that share a name, are styled identically and sit in the same kind of parent share one class, like a
+  // person writing ".nav-link" once; what they contain does not matter, because a class only styles its own element.
+  // The first one in the document names it.
   const names = new Map();
   {
     const used = new Set(RESERVED);
@@ -149,25 +152,39 @@ export function compile(input, options = {}) {
       used.add(cls);
       return cls;
     };
-    const nameTree = (node, block, scope) => {
+    // form field ids are built from the form's class, so a form keeps its own class
+    const sigOf = (node) => (node.type === 'form' ? null : JSON.stringify([node.type, baseName(node.name).toLowerCase(), node.props?.tag ?? null, node.style, node.states, node.css]));
+    const nameTree = (node, block, scope, parentInfo, pool) => {
       const isBlock = block === null;
-      const cls = isBlock ? take(slugify(node.name, 'block'), scope) : take(`${block}__${slugify(node.name, 'item')}`);
-      const entry = { cls };
-      const sep = isBlock ? '__' : '-';
-      if (node.type === 'section') entry.inner = take(`${cls}${sep}inner`);
-      if (node.type === 'details') entry.body = take(`${cls}${sep}body`);
-      names.set(node.id, entry);
-      for (const child of node.children) nameTree(child, isBlock ? cls : block, scope);
+      const sig = sigOf(node);
+      const key = sig && `${sig}|${JSON.stringify(parentInfo)}`;
+      let shared = key && pool.get(key);
+      if (!shared) {
+        const cls = isBlock ? take(slugify(node.name, 'block'), scope) : take(`${block}__${slugify(node.name, 'item')}`);
+        const entry = { cls };
+        const sep = isBlock ? '__' : '-';
+        if (node.type === 'section') entry.inner = take(`${cls}${sep}inner`);
+        if (node.type === 'details') entry.body = take(`${cls}${sep}body`);
+        shared = { entry, kidPool: isBlock ? new Map() : pool };
+        if (key) pool.set(key, shared);
+      }
+      names.set(node.id, shared.entry);
+      const inner = childInfo(node, parentInfo);
+      for (const child of node.children) nameTree(child, isBlock ? shared.entry.cls : block, scope, inner, shared.kidPool);
     };
     for (const root of roots(project)) {
       const scope = root.kind === 'page' ? slugify(pageInfos.find((p) => p.page === root.page).slug, 'home') : root.kind;
       const rootCls = root.kind === 'page' ? take(`page-${scope}`) : take(`site-${root.kind}`);
       names.set(root.node.id, { cls: rootCls, isRoot: true });
-      for (const child of root.node.children) nameTree(child, null, scope);
+      const noParent = { parentLayout: {}, frame: {} };
+      const inner = childInfo(root.node, noParent);
+      const pool = new Map();
+      for (const child of root.node.children) nameTree(child, null, scope, inner, pool);
     }
   }
 
   const features = { forms: false };
+  const emittedRules = new Set();
 
   // ---------------------------------------------------------------- rules
 
@@ -202,8 +219,15 @@ export function compile(input, options = {}) {
         layoutDisplay = own.get('display') ?? null;
       }
       if (spec.style) {
-        const natural = hasHide ? spec.natural(layoutDisplay, node) : null;
+        // A section with a set height is a one-cell grid so that its inner wrapper (which carries the layout) fills it and align/justify centre within the visible box.
+        const hasHeight = res.height !== undefined && res.height !== '' && res.height !== 'auto';
+        const sized = node.type === 'section' && (hasHeight || !!res.minHeight);
+        const natural = hasHide ? spec.natural(layoutDisplay, node, sized) : null;
         for (const [k, v] of styleDecls(res, r, { parentLayout: info.parentLayout[bp], frame: info.frame[bp], natural })) own.set(k, v);
+        if (natural === null && node.type === 'section') {
+          if (sized) own.set('display', 'grid');
+          else if (prev?.get('display') === 'grid') own.set('display', 'block');
+        }
       }
       if (spec.states && transitionProps.size) {
         const duration = r.duration(resolveAt(node, 'base').transitionDuration) || 'var(--duration-fast)';
@@ -226,7 +250,7 @@ export function compile(input, options = {}) {
   }
 
   const naturalDisplay = {
-    section: () => 'block',
+    section: (d, node, sized) => (sized ? 'grid' : 'block'),
     details: () => 'block',
     container: (d) => d || 'block',
     form: (d) => d || 'block',
@@ -289,6 +313,12 @@ export function compile(input, options = {}) {
 
   const hookAttrs = (node, extra = {}) => (editor ? [['data-nid', node.id], ...Object.entries(extra)] : []);
 
+  // A sideways scroller with nothing focusable inside cannot be reached by keyboard (WCAG 2.1.1), so it becomes a tab stop itself.
+  const SCROLLERS = new Set(['auto', 'scroll']);
+  const hasFocusable = (node) => node.children.some((c) => ['button', 'details', 'form', 'embed'].includes(c.type) || /<a[\s>]/i.test(c.props?.html || '') || hasFocusable(c));
+  const keyboardScroll = (node) =>
+    !editor && !!NODE_TYPES[node.type].container && node.type !== 'details' && Object.values(node.style || {}).some((s) => SCROLLERS.has(s?.overflowX)) && !hasFocusable(node);
+
   function render(node, info, ctx, opts = {}) {
     current = { nodeId: node.id, scope: ctx.scope };
     const entry = names.get(node.id);
@@ -309,11 +339,12 @@ export function compile(input, options = {}) {
       parts.push(own);
     }
     const rules = parts.map((part) => buildRule(node, part.cls, part.spec, info)).filter((rule) => rule.base.length || Object.keys(rule.bps).length || Object.keys(rule.states).length);
-    ctx.rules.push(...rules);
+    // a class shared by several elements is written to the stylesheet once
+    ctx.rules.push(...rules.filter((rule) => !emittedRules.has(rule.sel) && emittedRules.add(rule.sel)));
     const hasOwnRule = rules.some((rule) => rule.sel === `.${cls}`);
     const classes = [...(opts.leadClasses || []), ...(hasOwnRule ? [cls] : []), ...extraClass(node)];
     const klass = classes.length ? classes.join(' ') : undefined;
-    const base = [['class', klass], ...userAttrs(node)];
+    const base = [['class', klass], ...userAttrs(node), ['tabindex', keyboardScroll(node) ? 0 : undefined]];
 
     // 2. markup
     const kids = () => {

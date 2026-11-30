@@ -5,7 +5,7 @@ import { compile } from '../core/compile.js';
 import { resolveAt } from '../core/cascade.js';
 import { lint, summarize } from '../core/lint.js';
 import { BLOCKS, MATERIALS, materialPatch, footer, navbar } from '../core/presets.js';
-import { NODE_TYPES, createNode, roots, walk } from '../core/schema.js';
+import { NODE_PRESETS, NODE_TYPES, createNode, roots, walk } from '../core/schema.js';
 import { PALETTES, applyPalette, color as colorToken, exportDtcg, flattenTokens, paletteColors, typeScale, validateTokens } from '../core/tokens.js';
 import { ADD_MIME } from './canvas.js';
 import { debounce, h, icon, iconButton, modal, pickFile, readDataUrl, toast, download } from './dom.js';
@@ -46,6 +46,7 @@ export function createAddPanel({ store, canvas }) {
     body.append(h('p', { class: 'panel-tip' }, 'Click to add after your selection, or drag onto the page.'));
     const groups = {};
     for (const [id, t] of Object.entries(NODE_TYPES)) if (ok(t.label) || ok(t.category)) (groups[t.category] ||= []).push(tile({ kind: 'node', id }, t.label, t.icon));
+    for (const [id, t] of Object.entries(NODE_PRESETS)) if (ok(t.label) || ok(t.category)) (groups[t.category] ||= []).push(tile({ kind: 'preset', id }, t.label, t.icon));
     for (const [cat, tiles] of Object.entries(groups)) body.append(section(cat, h('div', { class: 'tiles' }, tiles)));
     const blocks = {};
     for (const b of BLOCKS) if (ok(b.label) || ok(b.category)) (blocks[b.category] ||= []).push(tile({ kind: 'block', id: b.id }, b.label, 'sparkles', `Insert a ready-made ${b.label.toLowerCase()} section`));
@@ -395,8 +396,20 @@ export function createSitePanel({ store, env }) {
           const token = store.project.tokens.font?.family?.[role]?.$value;
           sel.append(...['sans', 'serif', 'mono'].map((k) => h('option', { value: `{font.family.${k}}`, selected: token === `{font.family.${k}}` }, k === 'sans' ? 'System sans' : k === 'serif' ? 'System serif' : 'System mono')));
           sel.append(...fonts.map((f) => h('option', { value: f.family, selected: Array.isArray(token) && token[0] === f.family }, f.family)));
-          return field(role === 'body' ? 'Body font' : 'Heading font', sel);
+          // Any CSS font stack ("Brand Sans", Helvetica, Arial, sans-serif), for fonts the lists above cannot know about.
+          const stack = h('input', { type: 'text', class: 'in in--mono', placeholder: 'Or type a stack: "Brand Sans", Helvetica, sans-serif', 'aria-label': `${role} font stack`,
+            value: Array.isArray(token) ? token.join(', ') : '', onchange: () => setFamilyStack(role, stack.value) });
+          return field(role === 'body' ? 'Body font' : 'Heading font', h('div', { class: 'font-ctl' }, sel, stack));
         })));
+  }
+
+  function setFamilyStack(role, text) {
+    const names = text.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '').trim()).filter(Boolean);
+    if (!names.length) return toast('Type at least one font name.', 'warn');
+    if (names.some((n) => !/^[\w\s-]{1,60}$/.test(n))) return toast('Use font names separated by commas.', 'warn');
+    const next = structuredClone(store.project.tokens);
+    next.font.family[role] = { $type: 'fontFamily', $value: names };
+    store.setTokens(next, `${role} font`);
   }
 
   function setFamilyToken(role, value) {

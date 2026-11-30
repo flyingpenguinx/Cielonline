@@ -149,6 +149,46 @@ export const NODE_TYPES = {
 };
 
 export const TEXT_TYPES = new Set(['heading', 'text', 'button', 'details', 'icon', 'form']);
+
+/**
+ * Palette entries that are an ordinary node of `type` with a different starting style. A link made from the
+ * Button node would otherwise need about a dozen resets (fill, padding, height, corners, hover lift) before it
+ * looked like a link. A null value removes a default instead of overriding it.
+ */
+export const NODE_PRESETS = {
+  link: {
+    type: 'button',
+    label: 'Text link',
+    icon: 'link',
+    category: 'Text',
+    init: {
+      name: 'Link',
+      props: { html: 'Link', href: '#' },
+      style: {
+        base: {
+          alignSelf: null,
+          paddingTop: null,
+          paddingRight: null,
+          paddingBottom: null,
+          paddingLeft: null,
+          minHeight: null,
+          fontSize: null,
+          fontWeight: null,
+          lineHeight: null,
+          bgColor: null,
+          color: '{color.link}',
+          radiusTL: null,
+          radiusTR: null,
+          radiusBR: null,
+          radiusBL: null,
+          transitionDuration: null,
+          transitionEase: null,
+        },
+      },
+      states: { hover: { translateY: null, shadow: null, textDecoration: 'underline' }, active: { translateY: null } },
+    },
+  },
+};
 export const CONTAINER_TYPES = new Set(['section', 'container', 'details']);
 
 // ---------------------------------------------------------------- style props
@@ -176,7 +216,8 @@ export const PROPS = {
   // --- layout (containers)
   layout: P('layout', 'Layout', 'enum', { options: LAYOUTS, scope: 'container' }),
   gap: P('layout', 'Gap', 'length', { token: 'space', scope: 'container' }),
-  wrap: P('layout', 'Wrap items', 'bool', { scope: 'container' }),
+  rowGap: P('layout', 'Row gap (if different)', 'length', { token: 'space', scope: 'container' }),
+  wrap: P('layout', 'Wrap items', 'bool', { scope: 'container', defaultOn: true }),
   columns: P('layout', 'Columns', 'columns', { scope: 'container' }),
   minCol: P('layout', 'Min column width', 'length', { scope: 'container', token: 'size' }),
   align: P('layout', 'Align items', 'enum', { options: ALIGN, scope: 'container' }),
@@ -188,9 +229,11 @@ export const PROPS = {
   // --- as a child of its parent
   alignSelf: P('child', 'Align self', 'enum', { options: ['auto', ...ALIGN] }),
   grow: P('child', 'Grow', 'number', { min: 0, max: 12, step: 1 }),
+  shrink: P('child', 'Shrink', 'number', { min: 0, max: 12, step: 1 }),
   basis: P('child', 'Basis', 'length'),
   colSpan: P('child', 'Column span', 'number', { min: 1, max: 12, step: 1 }),
   order: P('child', 'Order', 'number', { min: -20, max: 20, step: 1 }),
+  snapAlign: P('child', 'Snap to', 'enum', { options: ['start', 'center', 'end'] }),
   // frame children, in percent of the frame
   x: P('child', 'X', 'number', { min: -100, max: 200, step: 0.1, unit: '%', frame: true }),
   y: P('child', 'Y', 'number', { min: -100, max: 200, step: 0.1, unit: '%', frame: true }),
@@ -202,11 +245,15 @@ export const PROPS = {
   width: P('size', 'Width', 'length', { auto: true, token: 'size' }),
   height: P('size', 'Height', 'length', { auto: true }),
   minWidth: P('size', 'Min width', 'length', { token: 'size' }),
-  maxWidth: P('size', 'Max width', 'length', { auto: true, token: 'size' }),
+  maxWidth: P('size', 'Max width', 'length', { auto: true, autoAs: 'none', token: 'size' }),
   minHeight: P('size', 'Min height', 'length'),
-  maxHeight: P('size', 'Max height', 'length', { auto: true }),
+  maxHeight: P('size', 'Max height', 'length', { auto: true, autoAs: 'none' }),
   aspectRatio: P('size', 'Aspect ratio', 'enum', { options: ['auto', '1 / 1', '4 / 3', '3 / 2', '16 / 9', '21 / 9', '3 / 4', '2 / 3', '9 / 16'] }),
   overflow: P('size', 'Overflow', 'enum', { options: ['visible', 'hidden', 'clip', 'auto'] }),
+  overflowX: P('size', 'Overflow sideways', 'enum', { options: ['visible', 'hidden', 'auto', 'scroll'] }),
+  scrollSnap: P('size', 'Scroll snap', 'enum', { options: ['none', 'x mandatory', 'x proximity', 'y mandatory', 'y proximity'] }),
+  scrollPadding: P('size', 'Snap inset (sides)', 'length', { token: 'space' }),
+  hideScrollbar: P('size', 'Hide scrollbar', 'bool'),
 
   // --- spacing
   marginTop: P('space', 'Margin top', 'length', { auto: true, token: 'space', negative: true }),
@@ -230,14 +277,14 @@ export const PROPS = {
   fontSize: P('type', 'Size', 'length', { token: 'font.size', scope: 'text' }),
   fontWeight: P('type', 'Weight', 'enum', { options: ['100', '200', '300', '400', '500', '600', '700', '800', '900'], token: 'font.weight', scope: 'text' }),
   fontStyle: P('type', 'Style', 'enum', { options: ['normal', 'italic'], scope: 'text' }),
-  lineHeight: P('type', 'Line height', 'number', { min: 0.8, max: 3, step: 0.05, token: 'leading', scope: 'text' }),
-  letterSpacing: P('type', 'Letter spacing', 'length', { scope: 'text' }),
+  lineHeight: P('type', 'Line height', 'number', { min: 0.8, max: 3, step: 0.05, digits: 4, token: 'leading', scope: 'text' }),
+  letterSpacing: P('type', 'Letter spacing', 'length', { scope: 'text', negative: true }),
   textAlign: P('type', 'Align', 'enum', { options: ['start', 'center', 'end', 'justify'], scope: 'text' }),
   textTransform: P('type', 'Case', 'enum', { options: ['none', 'uppercase', 'lowercase', 'capitalize'], scope: 'text' }),
   textDecoration: P('type', 'Decoration', 'enum', { options: ['none', 'underline', 'line-through'], scope: 'text', state: true }),
   textWrap: P('type', 'Wrapping', 'enum', { options: ['wrap', 'balance', 'pretty', 'nowrap'], scope: 'text' }),
   color: P('type', 'Colour', 'color', { scope: 'text', state: true }),
-
+  iconStroke: P('type', 'Line weight', 'number', { min: 0.5, max: 4, step: 0.25, digits: 2, scope: 'icon' }),
   // --- background
   bgColor: P('background', 'Colour', 'color', { state: true }),
   gradient: P('background', 'Gradient', 'gradient', { state: true }),
@@ -265,6 +312,7 @@ export const PROPS = {
   opacity: P('effects', 'Opacity', 'number', { min: 0, max: 1, step: 0.01, state: true }),
   blur: P('effects', 'Blur', 'number', { min: 0, max: 60, step: 1, unit: 'px', state: true }),
   backdropBlur: P('effects', 'Backdrop blur', 'number', { min: 0, max: 60, step: 1, unit: 'px', state: true }),
+  backdropSaturate: P('effects', 'Backdrop saturation', 'number', { min: 0, max: 300, step: 1, unit: '%', state: true }),
   brightness: P('effects', 'Brightness', 'number', { min: 0, max: 300, step: 1, unit: '%', state: true }),
   contrast: P('effects', 'Contrast', 'number', { min: 0, max: 300, step: 1, unit: '%', state: true }),
   saturate: P('effects', 'Saturation', 'number', { min: 0, max: 300, step: 1, unit: '%', state: true }),
@@ -278,6 +326,7 @@ export const PROPS = {
   transitionDuration: P('effects', 'Transition time', 'duration', { token: 'duration' }),
   transitionEase: P('effects', 'Transition easing', 'enum', { options: ['ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', '{ease.out}', '{ease.in-out}'] }),
   hide: P('effects', 'Hide at this size', 'bool'),
+  visuallyHidden: P('effects', 'Only for screen readers', 'bool'),
 };
 
 export const STYLE_KEYS = new Set(Object.keys(PROPS));
@@ -391,11 +440,12 @@ export function defaultProps(type) {
 export function createNode(type, init = {}) {
   if (!NODE_TYPES[type]) throw new Error(`Unknown node type: ${type}`);
   const base = defaultStyle(type);
-  const style = { base: { ...base.base, ...(init.style?.base || {}) } };
+  const merge = (...layers) => Object.fromEntries(Object.entries(Object.assign({}, ...layers)).filter(([, v]) => v !== null && v !== undefined));
+  const style = { base: merge(base.base, init.style?.base) };
   for (const bp of BP_IDS.slice(1)) if (init.style?.[bp]) style[bp] = { ...init.style[bp] };
   const states = {};
   for (const s of STATES) {
-    const merged = { ...(base.states?.[s] || {}), ...(init.states?.[s] || {}) };
+    const merged = merge(base.states?.[s], init.states?.[s]);
     if (Object.keys(merged).length) states[s] = merged;
   }
   return {
@@ -517,6 +567,9 @@ export function findNode(project, id) {
   }
   return null;
 }
+
+/** "Nav link 2" and "Nav link copy" are both the "Nav link" kind of element: copies are numbered, not renamed. */
+export const baseName = (name) => String(name ?? '').replace(/(\s+(copy|\d{1,3}))+$/i, '').trim() || String(name ?? '');
 
 export function cloneNode(node, { fresh = true } = {}) {
   const copy = structuredClone(node);

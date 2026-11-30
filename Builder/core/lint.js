@@ -62,7 +62,7 @@ export function lint(project, { compileWarnings = [] } = {}) {
     const ids = new Map();
     const headings = [];
 
-    const start = Object.fromEntries(BP_IDS.map((bp) => [bp, { bg: baseBg, unknown: !baseBg, fg: baseFg, size: baseSize, weight: 400, frameW: null }]));
+    const start = Object.fromEntries(BP_IDS.map((bp) => [bp, { bg: baseBg, unknown: !baseBg, fg: baseFg, size: baseSize, weight: 400, frameW: null, hidden: false }]));
 
     const visit = (node, ctxIn, depth) => {
       const type = node.type;
@@ -92,6 +92,7 @@ export function lint(project, { compileWarnings = [] } = {}) {
           weight: r.fontWeight ? weightOf(r.fontWeight) : parent.weight,
           frameW: mode === 'frame' ? Number(r.frameW) || 1200 : parent.frameW,
           parentFrameW: parent.frameW,
+          hidden: parent.hidden || !!r.hide,
         };
       }
 
@@ -147,6 +148,7 @@ export function lint(project, { compileWarnings = [] } = {}) {
       if (type === 'button') {
         for (const bp of BP_IDS) {
           const r = res[bp];
+          if (ctx[bp].hidden) continue;
           const size = ctx[bp].size;
           const lh = Number(r.lineHeight) || 1.2;
           const padV = (lenPx(r.paddingTop, size) ?? 0) + (lenPx(r.paddingBottom, size) ?? 0);
@@ -159,9 +161,10 @@ export function lint(project, { compileWarnings = [] } = {}) {
         }
       }
       const base = res.base;
+      const capped = typeof base.maxWidth === 'string' && /(%|vw)$/.test(base.maxWidth);
       for (const key of ['width', 'minWidth']) {
         const px = lenPx(base[key]);
-        if (typeof base[key] === 'string' && /px$/.test(base[key]) && px > 320) {
+        if (!capped && typeof base[key] === 'string' && /px$/.test(base[key]) && px > 320) {
           add('fixed-width', 'warn', node, scope, `A fixed ${key === 'width' ? 'width' : 'min width'} of ${px}px can overflow on small phones.`, 'Use a percentage, max-width, or a token instead.');
         }
       }
@@ -189,6 +192,7 @@ export function lint(project, { compileWarnings = [] } = {}) {
       const failures = [];
       for (const bp of BP_IDS) {
         const c = ctx[bp];
+        if (c.hidden) continue;
         const check = (fg, bg, label) => {
           if (!fg || !bg || c.unknown) return;
           const solid = fg.a < 1 ? blend(fg, bg) : fg;

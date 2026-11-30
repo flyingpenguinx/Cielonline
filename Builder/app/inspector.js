@@ -3,7 +3,7 @@
 // can always be compiled, and the other way round.
 
 import { resolveAt, originAt } from '../core/cascade.js';
-import { BP_META, GROUPS, NODE_TYPES, PROPS, STATES, STYLE_KEYS } from '../core/schema.js';
+import { BP_IDS, BP_META, GROUPS, NODE_TYPES, PROPS, STATES, STYLE_KEYS } from '../core/schema.js';
 import { assetControl, boolControl, boxModelControl, colorControl, columnsControl, durationControl, enumControl, fontControl, formFieldsControl, gradientControl, iconControl, lengthControl, linkControl, numberControl, richtextControl, shadowControl, textControl } from './controls.js';
 import { h, icon, iconButton, showMenu } from './dom.js';
 
@@ -29,7 +29,7 @@ export function createInspector({ store, env, host, canvas }) {
     if (!node) return `none|${store.currentPage().id}|${tab}`;
     const bp = store.view.bp;
     const res = resolveAt(node, bp);
-    return [store.selection.join(), bp, tab, store.view.state, node.type, node.locked, res.layout, res.columns === undefined || res.columns === 'auto', res.position === undefined || res.position === 'static', layoutOf(parentOf(node), bp), store.project.pages.length].join('|');
+    return [store.selection.join(), bp, tab, store.view.state, node.type, node.locked, res.layout, res.columns === undefined || res.columns === 'auto', res.position === undefined || res.position === 'static', SIDES.some((k) => res[k]), layoutOf(parentOf(node), bp), store.project.pages.length].join('|');
   };
 
   // ------------------------------------------------------------ property binding
@@ -39,9 +39,24 @@ export function createInspector({ store, env, host, canvas }) {
     const ids = [...store.selection];
     const bp = store.view.bp;
     const node = () => store.find(ids[0])?.node;
-    const read = () => (mode.state ? node()?.states?.[mode.state]?.[key] : resolveAt(node(), bp)[key]);
+    // An unset switch that the compiler treats as "on" (Wrap items) must read as on, or the first click does nothing.
+    const read = () => {
+      const v = mode.state ? node()?.states?.[mode.state]?.[key] : resolveAt(node(), bp)[key];
+      return def.defaultOn && v === undefined ? true : v;
+    };
     const write = (value) => {
-      const v = key === 'hide' && value === false ? undefined : value;
+      // Switching "hide" off only means "unset" when no smaller size hides the node; otherwise it has to be
+      // stored as an explicit false, or the smaller size's hide keeps winning and the node can never come back.
+      const hiddenBelow = () => {
+        let hidden = false;
+        for (const id of BP_IDS) {
+          if (id === bp) break;
+          const layer = node()?.style?.[id];
+          if (layer && 'hide' in layer) hidden = layer.hide === true;
+        }
+        return hidden;
+      };
+      const v = key === 'hide' && value === false && !hiddenBelow() ? undefined : value;
       if (mode.state) store.setStateStyle(ids, mode.state, { [key]: v }, { coalesce: true });
       else store.setStyle(ids, { [key]: v }, { bp, coalesce: true });
     };
@@ -127,8 +142,9 @@ export function createInspector({ store, env, host, canvas }) {
     if (def.scope === 'section') return node.type === 'section';
     if (def.scope === 'text') return !MEDIA.has(node.type) && node.type !== 'divider';
     if (def.scope === 'media') return MEDIA.has(node.type);
+    if (def.scope === 'icon') return node.type === 'icon';
     if (def.frame) return parentLayout === 'frame';
-    if (['alignSelf', 'grow', 'basis', 'order'].includes(key)) return FLOW.has(parentLayout);
+    if (['alignSelf', 'grow', 'shrink', 'basis', 'order', 'snapAlign'].includes(key)) return FLOW.has(parentLayout);
     if (key === 'colSpan') return parentLayout === 'grid';
     if (['bgImage', 'bgSize', 'bgPosition', 'bgOverlay'].includes(key)) return !MEDIA.has(node.type) && node.type !== 'divider';
     return true;

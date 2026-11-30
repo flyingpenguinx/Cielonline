@@ -290,6 +290,101 @@ describe('free layout (frame)', () => {
 });
 
 describe('responsive editing', () => {
+  test('a switch that the compiler treats as on (Wrap items) shows as on, and one click turns it off', async () => {
+    const { context, page, problems } = await openEditor({ starter: 'Blank page' });
+    try {
+      await page.locator('.tile', { hasText: /^Container$/ }).first().click();
+      await settle(page);
+      await store(page, () => window.cielonline.store.setStyle(window.cielonline.store.selection, { layout: 'row' }));
+      await settle(page);
+      const wrapBox = page.locator('.side--right .prop[data-key="wrap"] input[type=checkbox]');
+      const wrapRules = () => store(page, async () => {
+        const { compile } = await import('/core/compile.js');
+        return (compile(window.cielonline.store.project).css.match(/flex-wrap: wrap/g) || []).length;
+      });
+      assert.equal(await wrapBox.isChecked(), true, 'unset means wrapping, so the switch must read as on');
+      const before = await wrapRules();
+      await wrapBox.uncheck();
+      await settle(page);
+      assert.equal(await wrapRules(), before - 1, 'one click must stop the row from wrapping');
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('border style and colour appear as soon as a border width is set, without reselecting', async () => {
+    const { context, page, problems } = await openEditor({ starter: 'Blank page' });
+    try {
+      await page.locator('.tile', { hasText: /^Container$/ }).first().click();
+      await settle(page);
+      const colour = page.locator('.side--right .prop[data-key="borderColor"]');
+      const head = page.locator('.side--right .group__head', { hasText: 'Border' });
+      if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+      assert.equal(await colour.count(), 0, 'no border yet, so no colour row');
+      const all = page.locator('.side--right input[aria-label="All borders"]');
+      await all.fill('1px');
+      await all.press('Enter');
+      await settle(page);
+      assert.equal(await colour.count(), 1, 'the colour row must show up right after the width is set');
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a node hidden on mobile can be shown again at Desktop with the same switch', async () => {
+    const { context, page, problems } = await openEditor({ starter: 'Blank page' });
+    try {
+      await page.locator('.tile', { hasText: /^Container$/ }).first().click();
+      await settle(page);
+      const id = await store(page, () => window.cielonline.store.selection[0]);
+      await store(page, (i) => window.cielonline.store.setStyle([i], { hide: true }, { bp: 'base' }), id);
+      await page.locator('.topbar .seg button').nth(3).click();
+      await settle(page);
+      const head = page.locator('.side--right .group__head', { hasText: 'Effects' });
+      if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+      const hide = page.locator('.side--right .prop[data-key="hide"] input[type=checkbox]');
+      assert.equal(await hide.isChecked(), true, 'the smaller size hides it, so the switch reads as on');
+      await hide.uncheck();
+      await settle(page);
+      const layers = await store(page, (i) => {
+        const { style } = window.cielonline.store.find(i).node;
+        return { base: style.base.hide, xl: style.xl?.hide ?? null };
+      }, id);
+      assert.deepEqual(layers, { base: true, xl: false }, 'Desktop must store an explicit "show", not just forget the setting');
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Esc walks up to the header, so the next Add goes into the header and not the page', async () => {
+    const { context, page } = await openEditor();
+    try {
+      const s = (fn, arg) => store(page, fn, arg);
+      const headerId = await s(() => window.cielonline.store.project.shared.header.id);
+      await s((id) => window.cielonline.store.select([id]), headerId);
+      await page.locator('.tile', { hasText: /^Heading$/ }).first().click();
+      await settle(page);
+      await page.keyboard.press('Escape');
+      await settle(page);
+      assert.deepEqual(await s(() => window.cielonline.store.selection), [headerId], 'Esc from a header child selects the header');
+      const before = await s(() => window.cielonline.store.currentPage().root.children.length);
+      await page.locator('.tile', { hasText: /^Container$/ }).first().click();
+      await settle(page);
+      const inHeader = await s(() => window.cielonline.store.project.shared.header.children.map((c) => c.type));
+      assert.equal(inHeader.at(-1), 'container', 'the new container is the header’s last child');
+      assert.equal(await s(() => window.cielonline.store.currentPage().root.children.length), before, 'the page itself did not change');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await settle(page);
+      assert.deepEqual(await s(() => window.cielonline.store.selection), [], 'a second Esc clears the selection');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a change made at Tablet stays out of the mobile base and compiles to a min-width query', async () => {
     const { context, page } = await openEditor();
     try {

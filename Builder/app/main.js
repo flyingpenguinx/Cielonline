@@ -356,7 +356,8 @@ function onShortcut(e) {
     return once(() => {
       if (store.view.focusId) return store.setView({ focusId: null });
       const found = sel[0] && store.find(sel[0]);
-      if (found?.parent && !store.isRoot(found.parent.id)) store.select([found.parent.id]);
+      // Esc walks up one level at a time, including to the header or footer itself; otherwise the next "Add" would land in the page
+      if (found?.parent) store.select([found.parent.id]);
       else store.select([]);
     });
   }

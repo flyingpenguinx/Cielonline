@@ -131,7 +131,10 @@ export function lengthControl({ value, def, onChange, env, compact = false, plac
   });
 
   const extras = [];
-  if (def.auto) extras.push(h('button', { type: 'button', class: 'mini-btn mini-btn--text', title: 'Automatic', onclick: () => (show('auto'), onChange('auto')) }, 'auto'));
+  if (def.auto) {
+    const word = def.autoAs || 'auto';
+    extras.push(h('button', { type: 'button', class: 'mini-btn mini-btn--text', title: word === 'none' ? 'No limit' : 'Automatic', onclick: () => (show(word), onChange(word)) }, word));
+  }
   if (def.token && env) extras.push(tokenButton(env, def.token, (t) => (show(t), onChange(t))));
   const el = h('div', { class: `len${compact ? ' len--compact' : ''}` }, compact ? null : scrub, input, ...(compact ? [] : extras));
   return { el, input, set: (v) => show(v) };
@@ -350,14 +353,25 @@ export function fontControl({ value, onChange, env }) {
     for (const f of fonts) g.append(h('option', { value: `"${f.family}", system-ui, sans-serif` }, f.family));
     el.append(g);
   }
+  // Any CSS font stack, e.g. a brand font with fallbacks: the list above cannot know every font a site uses.
+  const custom = h('input', { type: 'text', class: 'in in--mono', placeholder: '"Brand Sans", Helvetica, Arial, sans-serif', 'aria-label': 'Custom font stack', title: 'Type any font stack, then press Enter' });
+  const apply = () => {
+    const s = custom.value.trim();
+    if (!s) return;
+    if (!/^[\w\s"',-]+$/.test(s)) return custom.setCustomValidity('Use font names separated by commas'), custom.reportValidity();
+    custom.setCustomValidity('');
+    onChange(s);
+  };
+  custom.addEventListener('change', apply);
   const set = (v) => {
     const s = v ?? '';
-    if (s && ![...el.options].some((o) => o.value === s)) el.append(h('option', { value: s }, short(s, 30)));
-    el.value = s;
+    if ([...el.options].some((o) => o.value === s)) (el.value = s), (custom.value = '');
+    else if (s.includes('{')) (el.append(h('option', { value: s }, short(s, 30))), (el.value = s), (custom.value = ''));
+    else (el.value = ''), (custom.value = s);
   };
   set(value);
-  el.addEventListener('change', () => onChange(el.value || undefined));
-  return { el, set };
+  el.addEventListener('change', () => (custom.value = '', onChange(el.value || undefined)));
+  return { el: h('div', { class: 'font-ctl' }, el, custom), set };
 }
 
 export function assetControl({ value, onChange, env }) {

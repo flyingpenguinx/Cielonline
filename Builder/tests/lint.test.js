@@ -113,6 +113,17 @@ describe('buttons and forms', () => {
     assert.match(issue.message, /laptop size/);
   });
 
+  test('a small button is not reported at a size where it is hidden', () => {
+    const navLink = button({ hide: true }, { xl: { hide: false, minHeight: '44px' } });
+    assert.deepEqual(find(run(navLink), 'target-size'), []);
+    const stillSmall = button({ hide: true }, { xl: { hide: false } });
+    assert.match(find(run(stillSmall), 'target-size')[0].message, /desktop size/);
+
+    const tiny = button({});
+    const links = createNode('container', { name: 'Links', style: { base: { hide: true } }, children: [tiny] });
+    assert.deepEqual(find(lintProject(makeProject([section([h(1), links])])), 'target-size').map((i) => i.nodeId), [], 'a hidden parent hides its buttons too');
+  });
+
   test('the default button is comfortably large: no target-size error and no advisory', () => {
     const issues = run(createNode('button', { name: 'Go', props: { html: 'Go', href: '/x' } }));
     assert.deepEqual(idsOf(issues).filter((id) => id.startsWith('target')), []);
@@ -189,5 +200,16 @@ describe('summary and compile warnings', () => {
     });
     const summary = summarize(lintProject(project));
     assert.deepEqual({ error: summary.error, warn: summary.warn }, { error: 0, warn: 0 });
+  });
+});
+
+describe('fixed widths', () => {
+  const column = (base) => createNode('container', { name: 'Column', style: { base } });
+  const run = (c) => find(lintProject(makeProject([section([h(1), c])])), 'fixed-width');
+
+  test('a wide fixed width warns, unless the same element is capped by a percentage max-width', () => {
+    assert.equal(run(column({ width: '980px' })).length, 1);
+    assert.equal(run(column({ width: '980px', maxWidth: '100%' })).length, 0);
+    assert.equal(run(column({ width: '300px' })).length, 0);
   });
 });

@@ -142,6 +142,131 @@ describe('mobile-first cascade', () => {
   });
 });
 
+describe('negative lengths', () => {
+  test('shadow offsets and spread may be negative (a light edge up-left, as the neumorphic material needs)', () => {
+    const card = createNode('container', {
+      name: 'Pane',
+      style: { base: { shadow: [{ x: 8, y: 8, blur: 16, spread: 0, color: '#bebebe' }, { x: -8, y: -8, blur: 16, spread: -2, color: '#ffffff' }] } },
+    });
+    const { css, warnings } = compile(makeProject([card]));
+    assert.equal(declsFor(css, '.pane').get('box-shadow'), '8px 8px 16px 0 #bebebe, -8px -8px 16px -2px #ffffff');
+    assert.deepEqual(warnings.filter((w) => w.level === 'warn'), []);
+  });
+
+  test('letter spacing may be negative, as display type usually needs', () => {
+    const title = createNode('heading', { name: 'Big', style: { base: { letterSpacing: '-0.28px' } } });
+    assert.equal(declsFor(compile(makeProject([title])).css, '.big').get('letter-spacing'), '-0.28px');
+  });
+
+  test('a negative value on a length that cannot be negative is reported instead of vanishing silently', () => {
+    const box = createNode('container', { name: 'Box', style: { base: { paddingTop: '-4px' } } });
+    const { css, warnings } = compile(makeProject([box]));
+    assert.equal(declsFor(css, '.box').has('padding-top'), false);
+    assert.ok(warnings.some((w) => w.level === 'warn' && /cannot be negative/.test(w.message)));
+  });
+});
+
+describe('size limits and fixed-height sections', () => {
+  test('typing "auto" in Max width removes the limit with valid CSS (max-width has no auto)', () => {
+    const p = createNode('text', { name: 'Line', style: { base: { maxWidth: 'auto', maxHeight: 'none' } } });
+    const { css, warnings } = compile(makeProject([p]));
+    const d = declsFor(css, '.line');
+    assert.equal(d.get('max-inline-size'), 'none');
+    assert.equal(d.get('max-block-size'), 'none');
+    assert.deepEqual(warnings.filter((w) => w.level === 'warn'), []);
+  });
+
+  test('line height keeps four decimals, so 60px on 56px type does not drift to 59.98px', () => {
+    const h = createNode('heading', { name: 'Big', style: { base: { fontSize: '56px', lineHeight: 1.0714 } } });
+    assert.equal(declsFor(compile(makeProject([h])).css, '.big').get('line-height'), '1.0714');
+  });
+
+  test('a section with a set height is a one-cell grid, so its inner wrapper fills it and centring works', () => {
+    const band = createNode('section', {
+      name: 'Band',
+      style: { base: { layout: 'row', align: 'center' }, xl: { height: '52px' } },
+      children: [createNode('text', { name: 'Note' })],
+    });
+    const { css } = compile(makeProject([band]));
+    assert.equal(declsFor(css, '.band', MQ.xl).get('display'), 'grid');
+    assert.equal(declsFor(css, '.band', MQ.xl).get('block-size'), '52px');
+    assert.equal(declsFor(css, '.band').has('display'), false, 'below the breakpoint it stays a plain block');
+  });
+
+  test('a section without a height gets no display override', () => {
+    const plain = createNode('section', { name: 'Plain', children: [createNode('text', { name: 'Note' })] });
+    assert.equal(declsFor(compile(makeProject([plain])).css, '.plain').has('display'), false);
+  });
+});
+
+describe('scrolling, backdrop and screen-reader-only styles', () => {
+  test('a row can scroll sideways and snap, with children that do not shrink', () => {
+    const track = createNode('container', {
+      name: 'Track',
+      style: { base: { layout: 'row', wrap: false, overflowX: 'auto', scrollSnap: 'x mandatory', scrollPadding: '86px', paddingLeft: '86px', hideScrollbar: true } },
+      children: [createNode('container', { name: 'Card', style: { base: { width: '300px', shrink: 0, snapAlign: 'center' } } })],
+    });
+    const { css, warnings } = compile(makeProject([track]));
+    const t = declsFor(css, '.track');
+    assert.equal(t.get('overflow-x'), 'auto');
+    assert.equal(t.get('scroll-snap-type'), 'x mandatory');
+    // without scroll-padding the browser snaps the first card to the edge and ignores the padding
+    assert.equal(t.get('scroll-padding-inline'), '86px');
+    assert.equal(t.get('scrollbar-width'), 'none');
+    const c = declsFor(css, '.track__card');
+    assert.equal(c.get('scroll-snap-align'), 'center');
+    assert.deepEqual(warnings.filter((w) => w.level === 'warn'), []);
+  });
+
+  test('a wrapped row can space its lines differently from its items', () => {
+    const links = createNode('container', {
+      name: 'Links',
+      style: { base: { layout: 'row', gap: '16px', rowGap: '5px' } },
+      children: [createNode('text', { name: 'A', content: { text: 'A' } })],
+    });
+    const { css } = compile(makeProject([links]));
+    const l = declsFor(css, '.links');
+    assert.equal(l.get('gap'), '16px');
+    assert.equal(l.get('row-gap'), '5px');
+  });
+
+  test('backdrop saturation and blur share one backdrop-filter, saturation first', () => {
+    const bar = createNode('container', { name: 'Bar', style: { base: { backdropBlur: 20, backdropSaturate: 180 } } });
+    const d = declsFor(compile(makeProject([bar])).css, '.bar');
+    assert.equal(d.get('backdrop-filter'), 'saturate(1.8) blur(20px)');
+    assert.equal(d.get('-webkit-backdrop-filter'), 'saturate(1.8) blur(20px)');
+  });
+
+  test('an icon can be drawn with a thinner or heavier line than the default', () => {
+    const chevron = createNode('icon', { name: 'Chevron', props: { name: 'chevron-down' }, style: { base: { fontSize: '18px', iconStroke: 1.25 } } });
+    const plain = createNode('icon', { name: 'Plain', props: { name: 'chevron-down' } });
+    const { css } = compile(makeProject([chevron, plain]));
+    assert.equal(declsFor(css, '.chevron').get('stroke-width'), '1.25');
+    assert.equal(declsFor(css, '.plain').has('stroke-width'), false);
+  });
+
+  test('a sideways scroller gets a tab stop only when nothing inside it can be focused', () => {
+    const scroller = (kids) => createNode('container', { name: 'Track', style: { base: { layout: 'row', overflowX: 'auto' } }, children: kids });
+    const text = () => createNode('text', { name: 'Caption', content: { text: 'Hello' } });
+    const link = () => createNode('button', { name: 'Go', props: { html: 'Go', href: '/x' } });
+    const html = (kids) => compile(makeProject([scroller(kids)])).pages[0].html;
+    assert.match(html([text()]), /<div class="track" tabindex="0">/);
+    assert.doesNotMatch(html([text(), link()]), /tabindex/);
+    const plain = createNode('container', { name: 'Box', style: { base: { overflow: 'hidden' } }, children: [text()] });
+    assert.doesNotMatch(compile(makeProject([plain])).pages[0].html, /tabindex/);
+  });
+
+  test('"only for screen readers" uses the clipping pattern, not display:none', () => {
+    const h = createNode('heading', { name: 'Logo name', style: { base: { visuallyHidden: true } } });
+    const d = declsFor(compile(makeProject([h])).css, '.logo-name');
+    assert.equal(d.get('position'), 'absolute');
+    assert.equal(d.get('clip-path'), 'inset(50%)');
+    assert.equal(d.get('inline-size'), '1px');
+    assert.equal(d.get('margin'), '-1px');
+    assert.equal(d.has('display'), false);
+  });
+});
+
 describe('interaction states', () => {
   const css = () => {
     const card = createNode('container', {
@@ -208,7 +333,7 @@ describe('class names', () => {
       [
         heroPage('10px', [
           createNode('text', { name: 'Card', props: { html: 'a' } }),
-          createNode('text', { name: 'Card', props: { html: 'b' } }),
+          createNode('text', { name: 'Card', props: { html: 'b' }, style: { base: { color: '#111111' } } }),
           createNode('button', { name: 'btn', props: { html: 'B', href: '#x' } }),
           createNode('text', { name: 'Ünïcode & <b>weird</b> 99', props: { html: 'c' } }),
           createNode('text', { name: '9 lives', props: { html: 'd' } }),
@@ -250,6 +375,34 @@ describe('class names', () => {
       padding.map((p) => p.split(' ')[0]),
       ['10px', '20px', '30px'],
     );
+  });
+
+  test('identical repeated elements with the same name share one class written once; a restyled copy splits off', () => {
+    const link = (label, extra = {}) => createNode('button', { name: 'Nav link', props: { html: label, href: '#' }, style: { base: { fontSize: '12px', ...extra } } });
+    const nav = (kids) => createNode('section', { name: 'Bar', children: [createNode('container', { name: 'Links', children: kids })] });
+    const same = compile(makeProject([nav([link('A'), link('B'), link('C')])]));
+    const classes = [...same.pages[0].html.matchAll(/<a class="btn ([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(classes, ['bar__nav-link', 'bar__nav-link', 'bar__nav-link']);
+    assert.equal(cssRules(same.css).filter((r) => r.selectors.includes('.bar__nav-link') && r.context.join() === '@layer site').length, 1);
+
+    const split = compile(makeProject([nav([link('A'), link('B', { fontWeight: 600 }), link('C')])]));
+    const after = [...split.pages[0].html.matchAll(/<a class="btn ([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(after, ['bar__nav-link', 'bar__nav-link-2', 'bar__nav-link']);
+  });
+
+  test('elements with the same name and styling share a class even when their contents differ', () => {
+    const group = (kids) => createNode('container', { name: 'Group', style: { base: { gap: '10px' } }, children: kids });
+    const item = (name) => createNode('text', { name, props: { html: 'x' } });
+    const html = compile(makeProject([createNode('section', { name: 'Bar', children: [group([item('Head'), item('Link')]), group([item('Head')]), group([item('Head'), item('Link'), item('Link')])] })])).pages[0].html;
+    const groups = [...html.matchAll(/class="(bar__group[^" ]*)"/g)].map((m) => m[1]);
+    assert.deepEqual(groups, ['bar__group', 'bar__group', 'bar__group']);
+    assert.equal(classesIn(html).filter((c) => c === 'bar__head').length, 3, 'children share too');
+  });
+
+  test('differently named elements never share a class, even when styled the same', () => {
+    const t = (name) => createNode('text', { name, props: { html: 'x' } });
+    const html = compile(makeProject([createNode('section', { name: 'Bar', children: [t('Lead'), t('Fine print')] })])).pages[0].html;
+    assert.ok(classesIn(html).includes('bar__lead') && classesIn(html).includes('bar__fine-print'));
   });
 
   test('every class used in a page has a rule or is a documented built-in; no selector is defined twice', () => {

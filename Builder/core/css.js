@@ -44,14 +44,20 @@ export function createResolver({ tokenIndex, assetUrl = () => '', warn = () => {
     if (value === undefined || value === null || value === '') return undefined;
     if (typeof value === 'number') return value === 0 ? '0' : `${num(value)}px`;
     let s = String(value).trim();
-    if (s === 'auto') return def.auto ? 'auto' : undefined;
+    if (s === 'auto' || (def.autoAs && s === def.autoAs)) return def.auto ? def.autoAs || 'auto' : undefined;
     if (s.includes('{')) {
       s = refs(s);
       if (s === null) return undefined;
     }
     if (/^-?0+(\.0+)?(px|rem|em|%)?$/.test(s)) return '0';
     if (/^var\(--[a-z0-9-]+\)$/i.test(s)) return s;
-    if (LEN_RE.test(s)) return !def.negative && s.startsWith('-') ? undefined : s;
+    if (LEN_RE.test(s)) {
+      if (!def.negative && s.startsWith('-')) {
+        warn(`"${value}" cannot be negative here`);
+        return undefined;
+      }
+      return s;
+    }
     if (isMath(s)) return s;
     warn(`Invalid length "${value}"`);
     return undefined;
@@ -87,7 +93,7 @@ export function createResolver({ tokenIndex, assetUrl = () => '', warn = () => {
     }
     const lo = def.min ?? -Infinity;
     const hi = def.max ?? Infinity;
-    return num(Math.min(hi, Math.max(lo, n)));
+    return num(Math.min(hi, Math.max(lo, n)), def.digits ?? 3);
   };
 
   const enumValue = (value, def) => {
@@ -117,6 +123,7 @@ export function createResolver({ tokenIndex, assetUrl = () => '', warn = () => {
   };
 
   const shadow = (value) => {
+    const NEG = { negative: true };
     if (!value) return undefined;
     if (typeof value === 'string') return value.includes('{') ? refs(value) ?? undefined : undefined;
     if (!Array.isArray(value)) return undefined;
@@ -124,7 +131,7 @@ export function createResolver({ tokenIndex, assetUrl = () => '', warn = () => {
     for (const l of value) {
       const c = color(l.color ?? '#000000');
       if (!c) continue;
-      layers.push(`${l.inset ? 'inset ' : ''}${length(l.x ?? 0) ?? '0'} ${length(l.y ?? 0) ?? '0'} ${length(l.blur ?? 0) ?? '0'} ${length(l.spread ?? 0) ?? '0'} ${c}`);
+      layers.push(`${l.inset ? 'inset ' : ''}${length(l.x ?? 0, NEG) ?? '0'} ${length(l.y ?? 0, NEG) ?? '0'} ${length(l.blur ?? 0) ?? '0'} ${length(l.spread ?? 0, NEG) ?? '0'} ${c}`);
     }
     return layers.length ? layers.join(', ') : undefined;
   };
@@ -155,7 +162,7 @@ const GRID_JUSTIFY = { ...FLEX_JUSTIFY, start: 'start', end: 'end' };
 const CONTENT_WIDTH = { narrow: 'var(--size-content-narrow)', normal: 'var(--size-content)', wide: 'var(--size-content-wide)' };
 
 /** Keys that describe how a container lays out its children. */
-export const LAYOUT_KEYS = ['layout', 'gap', 'wrap', 'columns', 'minCol', 'align', 'justify', 'frameW', 'frameH', 'contentWidth'];
+export const LAYOUT_KEYS = ['layout', 'gap', 'rowGap', 'wrap', 'columns', 'minCol', 'align', 'justify', 'frameW', 'frameH', 'contentWidth'];
 
 export const DEFAULT_FRAME = { w: 1200, h: 600 };
 
@@ -167,6 +174,7 @@ export function layoutDecls(res, r, { role = 'self', fallback = 'stack' } = {}) 
   const out = new Map();
   const mode = r.enumValue(res.layout, PROPS.layout) || fallback;
   const gap = r.length(res.gap, PROPS.gap);
+  const rowGap = r.length(res.rowGap, PROPS.rowGap);
   const align = res.align;
   const justify = res.justify;
 
@@ -185,6 +193,7 @@ export function layoutDecls(res, r, { role = 'self', fallback = 'stack' } = {}) 
       out.set('display', 'flex');
       if (res.wrap !== false) out.set('flex-wrap', 'wrap');
       if (gap) out.set('gap', gap);
+      if (rowGap) out.set('row-gap', rowGap);
       if (FLEX_ALIGN[align]) out.set('align-items', FLEX_ALIGN[align]);
       if (FLEX_JUSTIFY[justify]) out.set('justify-content', FLEX_JUSTIFY[justify]);
       break;
@@ -198,6 +207,7 @@ export function layoutDecls(res, r, { role = 'self', fallback = 'stack' } = {}) 
         out.set('grid-template-columns', n === 1 ? '1fr' : `repeat(${n}, minmax(0, 1fr))`);
       }
       if (gap) out.set('gap', gap);
+      if (rowGap) out.set('row-gap', rowGap);
       if (GRID_ALIGN[align]) out.set('align-items', GRID_ALIGN[align]);
       if (GRID_JUSTIFY[justify]) out.set('justify-content', GRID_JUSTIFY[justify]);
       break;
@@ -268,6 +278,9 @@ export function styleDecls(res, r, env = {}) {
     if (span !== undefined && Number(span) > 1) set('grid-column', `span ${span}`);
     const order = r.number(res.order, PROPS.order);
     if (order !== undefined && Number(order) !== 0) set('order', order);
+    const shrink = r.number(res.shrink, PROPS.shrink);
+    if (shrink !== undefined) set('flex-shrink', shrink);
+    set('scroll-snap-align', r.enumValue(res.snapAlign, PROPS.snapAlign));
   }
 
   // --- size
@@ -282,6 +295,11 @@ export function styleDecls(res, r, env = {}) {
   const ov = r.enumValue(res.overflow, PROPS.overflow);
   if (ov && ov !== 'visible') set('overflow', ov);
   else if (ov === 'visible') set('overflow', 'visible');
+  set('overflow-x', r.enumValue(res.overflowX, PROPS.overflowX));
+  const snap = r.enumValue(res.scrollSnap, PROPS.scrollSnap);
+  if (snap && snap !== 'none') set('scroll-snap-type', snap);
+  set('scroll-padding-inline', r.length(res.scrollPadding, PROPS.scrollPadding));
+  if (res.hideScrollbar) set('scrollbar-width', 'none');
 
   // --- spacing
   for (const side of SIDES) {
@@ -308,7 +326,7 @@ export function styleDecls(res, r, env = {}) {
   const tw = r.enumValue(res.textWrap, PROPS.textWrap);
   if (tw && tw !== 'wrap') set('text-wrap', tw);
   set('color', r.color(res.color));
-
+  set('stroke-width', r.number(res.iconStroke, PROPS.iconStroke));
   // --- background
   set('background-color', r.color(res.bgColor));
   const layers = [];
@@ -366,9 +384,11 @@ export function styleDecls(res, r, env = {}) {
   if (filters.length) set('filter', filters.join(' '));
 
   const bb = r.number(res.backdropBlur, PROPS.backdropBlur);
-  if (bb !== undefined) {
-    set('backdrop-filter', `blur(${bb}px)`);
-    set('-webkit-backdrop-filter', `blur(${bb}px)`);
+  const bs = r.number(res.backdropSaturate, PROPS.backdropSaturate);
+  const backdrop = [bs !== undefined && `saturate(${num(Number(bs) / 100)})`, bb !== undefined && `blur(${bb}px)`].filter(Boolean).join(' ');
+  if (backdrop) {
+    set('backdrop-filter', backdrop);
+    set('-webkit-backdrop-filter', backdrop);
   }
 
   const tx = r.length(res.translateX, PROPS.translateX);
@@ -381,6 +401,20 @@ export function styleDecls(res, r, env = {}) {
 
   set('mix-blend-mode', r.enumValue(res.mixBlendMode, PROPS.mixBlendMode));
   set('cursor', r.enumValue(res.cursor, PROPS.cursor));
+
+  // Out of sight but still read by assistive technology (a heading whose visible form is a picture).
+  if (res.visuallyHidden) {
+    set('position', 'absolute');
+    set('inline-size', '1px');
+    set('block-size', '1px');
+    for (const side of SIDES) {
+      set(`margin-${LOGICAL[side]}`, '-1px');
+      set(`padding-${LOGICAL[side]}`, '0');
+    }
+    set('overflow', 'hidden');
+    set('clip-path', 'inset(50%)');
+    set('white-space', 'nowrap');
+  }
 
   // --- visibility (natural display keeps un-hiding at larger sizes correct)
   if (env.natural !== undefined && env.natural !== null) out.set('display', res.hide ? 'none' : env.natural);
@@ -421,12 +455,11 @@ function collapse(map, shorthand, keys, { symmetric = true, pairs = false } = {}
 }
 
 const ORDER = [
-  'display', 'position', 'inset', 'z-index', 'flex-direction', 'flex-wrap', 'flex-grow', 'flex-basis', 'align-self', 'order',
-  'grid-template-columns', 'grid-column', 'gap', 'align-items', 'justify-content', 'container-type', 'aspect-ratio',
+  'display', 'position', 'inset', 'z-index', 'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-self', 'order',
+  'grid-template-columns', 'grid-column', 'gap', 'row-gap', 'align-items', 'justify-content', 'container-type', 'aspect-ratio',
   'inline-size', 'min-inline-size', 'max-inline-size', 'block-size', 'min-block-size', 'max-block-size',
   'margin', 'padding', 'overflow',
-  'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'text-decoration', 'text-wrap', 'color',
-  'background', 'object', 'border', 'box-shadow', 'opacity', 'filter', '-webkit-backdrop-filter', 'backdrop-filter', 'translate', 'rotate', 'scale', 'mix-blend-mode', 'cursor', 'transition',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'text-decoration',   'text-wrap', 'color', 'stroke-width',, 'object', 'border', 'box-shadow', 'opacity', 'filter', '-webkit-backdrop-filter', 'backdrop-filter', 'translate', 'rotate', 'scale', 'mix-blend-mode', 'cursor', 'transition',
 ];
 
 function rank(prop) {

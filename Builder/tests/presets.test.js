@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOCKS, MATERIALS, MATERIAL_KEYS, STARTERS, buildBlock, buildStarter, materialPatch } from '../core/presets.js';
-import { NODE_TYPES, STYLE_KEYS, createNode, normalizeProject, walk } from '../core/schema.js';
+import { NODE_PRESETS, NODE_TYPES, STYLE_KEYS, createNode, normalizeProject, walk } from '../core/schema.js';
 import { compile } from '../core/compile.js';
 import { cssRules, declsFor, lintProject, makeProject } from './helpers.js';
 
@@ -96,18 +96,51 @@ describe('blocks', () => {
     }
   });
 
-  test('inserting the same block twice into one page still compiles to distinct class names', () => {
+  test('inserting the same block twice into one page shares one class and one rule; editing one gives it its own', () => {
     const { pages, css } = compile(makeProject([buildBlock('hero'), buildBlock('hero')]));
     const sections = [...pages[0].html.matchAll(/<section class="([^"]+)"/g)].map((m) => m[1]);
     assert.equal(sections.length, 2);
-    assert.notEqual(sections[0], sections[1]);
-    for (const name of sections) assert.ok(cssRules(css).some((r) => r.selectors.includes(`.${name}`)), `.${name} has a rule`);
-    const titles = [...pages[0].html.matchAll(/<h1 class="([^"]+)"/g)].map((m) => m[1]);
-    assert.equal(new Set(titles).size, 2);
+    assert.equal(sections[0], sections[1]);
+    assert.equal(cssRules(css).filter((r) => r.selectors.includes(`.${sections[0]}`) && r.context.join() === '@layer site').length, 1, 'written to the stylesheet once');
+
+    const edited = [buildBlock('hero'), buildBlock('hero')];
+    edited[1].style.base = { ...edited[1].style.base, bgColor: '#123456' };
+    const split = compile(makeProject(edited));
+    const names = [...split.pages[0].html.matchAll(/<section class="([^"]+)"/g)].map((m) => m[1]);
+    assert.notEqual(names[0], names[1]);
+    for (const name of names) assert.ok(cssRules(split.css).some((r) => r.selectors.includes(`.${name}`)), `.${name} has a rule`);
   });
 
   test('unknown ids give null instead of throwing', () => {
     assert.equal(buildBlock('does-not-exist'), null);
+  });
+});
+
+describe('node presets', () => {
+  test('the text link is a button node that starts as a plain link: no fill, padding, height or lift', () => {
+    const node = createNode(NODE_PRESETS.link.type, NODE_PRESETS.link.init);
+    assert.equal(node.type, 'button');
+    for (const key of ['bgColor', 'paddingTop', 'paddingLeft', 'minHeight', 'radiusTL', 'fontWeight', 'fontSize', 'transitionDuration']) {
+      assert.equal(key in node.style.base, false, `${key} is not set`);
+    }
+    assert.equal(node.style.base.color, '{color.link}');
+    assert.deepEqual(node.states.hover, { textDecoration: 'underline' });
+    assert.equal(node.states.active, undefined);
+
+    const { pages, css, warnings } = compile(makeProject([node]));
+    assert.deepEqual(warnings.filter((w) => w.level !== 'info'), []);
+    const cls = /<a class="([^"]+)"[^>]*href="#"/.exec(pages[0].html)?.[1];
+    assert.ok(cls, 'renders as a link');
+    const decls = declsFor(css, `.${cls.split(' ').pop()}`);
+    assert.equal(decls.has('padding'), false);
+    assert.equal(decls.has('background'), false);
+  });
+
+  test('a plain button keeps its defaults, so nulls only remove what a preset asks to remove', () => {
+    const node = createNode('button');
+    assert.equal(node.style.base.bgColor, '{color.primary}');
+    assert.deepEqual(node.states.hover, { translateY: '-2px', shadow: '{shadow.md}' });
+    assert.equal(createNode('button', { style: { base: { bgColor: null } } }).style.base.bgColor, undefined);
   });
 });
 

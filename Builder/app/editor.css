@@ -1513,6 +1513,15 @@ button.issue:hover {
   min-width: 0;
 }
 
+.font-ctl {
+  display: grid;
+  gap: 4px;
+}
+
+.font-ctl .in--mono {
+  font-size: 11px;
+}
+
 .prop__ctl > .seg {
   display: flex;
   width: 100%;
