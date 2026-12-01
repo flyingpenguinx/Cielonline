@@ -6,6 +6,13 @@
   "scripts": {
     "dev": "vite",
     "builder": "node Builder/server.js",
+<<<<<<< Updated upstream
+=======
+    "builder:sandbox": "node Builder/sandbox.mjs",
+    "builder:build": "node Builder/build.mjs",
+    "builder:test": "node --test \"Builder/tests/*.test.js\"",
+    "builder:e2e": "node --test --test-concurrency=1 \"Builder/tests/e2e/*.test.js\"",
+>>>>>>> Stashed changes
     "build": "vite build",
     "preview": "vite preview"
   },
