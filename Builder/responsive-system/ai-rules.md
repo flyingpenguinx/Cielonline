@@ -27,9 +27,9 @@ When generating any HTML, JSX, or CSS for a website or component, you MUST follo
 
 9. **Text columns max-width is 60–75ch.** Set `max-inline-size: 65ch` on `<p>` and prose blocks. Long lines look amateur.
 
-10. **`h1`/`h2`/`h3` use `text-wrap: balance`. Body `<p>` uses `text-wrap: pretty`.**
+10. **`h1`/`h2`/`h3` use `text-wrap: balance`. Body `<p>` uses `text-wrap: pretty`.** Both are progressive enhancement: unsupported browsers ignore them and the text still wraps normally, so never depend on them for layout.
 
-11. **Touch targets are at least 44×44px.** Buttons use `min-block-size: 2.75rem`. Padding scales with the button's own font-size: `padding: 0.6em 1.25em`.
+11. **Touch targets are at least 44×44px.** (WCAG 2.2 AA only requires 24×24px; 44px is the comfortable size.) Buttons use `min-block-size: 2.75rem`. Padding scales with the button's own font-size: `padding: 0.6em 1.25em`.
 
 12. **No `vh`. Use `dvh` for full-screen heights** (`min-block-size: 100dvh`). `vh` is broken on mobile because of address bars.
 
